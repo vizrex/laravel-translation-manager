@@ -4,7 +4,7 @@ use Illuminate\Http\Request;
 use Illuminate\Routing\Controller as BaseController;
 use Barryvdh\TranslationManager\Models\Translation;
 use Illuminate\Support\Collection;
-use Tanmuhittin\LaravelGoogleTranslate\Commands\TranslateFilesCommand;
+use Illuminate\Support\Str;
 
 class Controller extends BaseController
 {
@@ -47,8 +47,8 @@ class Controller extends BaseController
             ->with('group', $group)
             ->with('numTranslations', $numTranslations)
             ->with('numChanged', $numChanged)
-            ->with('editUrl', action('\Barryvdh\TranslationManager\Controller@postEdit', [$group]))
-            ->with('deleteEnabled', $this->manager->getConfig('delete_enabled'));
+            ->with('editUrl', $group ? action('\Barryvdh\TranslationManager\Controller@postEdit', [$group]) : null)
+            ->with('deleteEnabled', (bool) $this->manager->getConfig('delete_enabled'));
     }
 
     public function getView($group = null)
@@ -103,7 +103,7 @@ class Controller extends BaseController
         }
     }
 
-    public function postDelete($group = null, $key)
+    public function postDelete($group, $key)
     {
         if(!in_array($group, $this->manager->getConfig('exclude_groups')) && $this->manager->getConfig('delete_enabled')) {
             Translation::where('group', $group)->where('key', $key)->delete();
@@ -134,14 +134,14 @@ class Controller extends BaseController
             $json = true;
         }
 
-        $this->manager->exportTranslations($group, $json);
+        $this->manager->exportTranslations($group, null, null, $json);
 
         return ['status' => 'ok'];
     }
 
     public function postAddGroup(Request $request)
     {
-        $group = str_replace(".", '', $request->input('new-group'));
+        $group = $this->sanitizeFilename($request->input('new-group'));
         if ($group)
         {
             return redirect()->action('\Barryvdh\TranslationManager\Controller@getView',$group);
@@ -155,7 +155,7 @@ class Controller extends BaseController
     public function postAddLocale(Request $request)
     {
         $locales = $this->manager->getLocales();
-        $newLocale = str_replace([], '-', trim($request->input('new-locale')));
+        $newLocale = $this->sanitizeFilename($request->input('new-locale'));
         if (!$newLocale || in_array($newLocale, $locales)) {
             return redirect()->back();
         }
@@ -184,7 +184,7 @@ class Controller extends BaseController
                     // Translation already exists. Skip
                     continue;
                 }
-                $translated_text = TranslateFilesCommand::translate($base_locale, $newLocale, $base_string->value);
+                $translated_text = Str::apiTranslateWithAttributes($base_string->value, $newLocale, $base_locale);
                 request()->replace([
                     'value' => $translated_text,
                     'name' => $newLocale . '|' . $base_string->key,
@@ -196,8 +196,18 @@ class Controller extends BaseController
                     ]
                 );
             }
-            return redirect()->back();
         }
         return redirect()->back();
+    }
+
+    protected function sanitizeFilename($input)
+    {
+        $input = Str::ascii(trim($input));
+        return str_replace(
+            ['<', '>', '%', '/', '\\', '.', ' ', '"', "'", '#', '?'],
+            '',
+            $input
+        );
+
     }
 }

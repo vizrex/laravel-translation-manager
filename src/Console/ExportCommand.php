@@ -37,32 +37,20 @@ class ExportCommand extends Command
      */
     public function handle()
     {
-        $group = $this->argument('group');
+        $group = $this->option('all') ? '*' : $this->argument('group');
         $path = $this->argument('path');
         $siteId = $this->argument('siteId');
         $json = $this->option('json');
 
-//        dd($siteId);
-//        if (is_null($group) && !$json) {
-//            $this->warn('You must either specify a group argument or export as --json');
-//
-//            return;
-//        }
-//
-//        if (!is_null($group) && $json) {
-//            $this->warn('You cannot use both group argument and --json option at the same time');
-//
-//            return;
-//        }
-
-        $this->manager->exportTranslations($group,$path,$siteId, $json);
+        if ($group == '*') {
+            $this->manager->exportAllTranslations();
+        } else {
+            $this->manager->exportTranslations($group, $path, $siteId, $json);
+        }
 
         if (!is_null($group)) {
             $this->info('Done writing language files for '.(($group == '*') ? 'ALL groups' : $group.' group'));
         }
-//        elseif ($json) {
-//            $this->info('Done writing JSON language files for translation strings');
-//        }
     }
 
     /**
@@ -73,7 +61,7 @@ class ExportCommand extends Command
     protected function getArguments()
     {
         return [
-            ['group', InputArgument::OPTIONAL, 'The group to export (`*` for all).'],
+            ['group', InputArgument::OPTIONAL, 'The group to export (--all for all).'],
         ];
     }
 
@@ -86,6 +74,7 @@ class ExportCommand extends Command
     {
         return [
             ['json', 'J', InputOption::VALUE_NONE, 'Export anonymous strings to JSON'],
+            ['all', 'A', InputOption::VALUE_NONE, 'Export all groups'],
         ];
     }
 }
