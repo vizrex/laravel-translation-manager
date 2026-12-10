@@ -1,213 +1,257 @@
-<?php namespace Barryvdh\TranslationManager;
+<?php
 
+namespace Barryvdh\TranslationManager;
+
+use Barryvdh\TranslationManager\Models\Translation;
+use Illuminate\Contracts\View\View;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller as BaseController;
-use Barryvdh\TranslationManager\Models\Translation;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
+/**
+ * Web interface. It only reads and writes translations that belong to no site.
+ */
 class Controller extends BaseController
 {
-    /** @var \Barryvdh\TranslationManager\Manager  */
-    protected $manager;
+    public function __construct(protected Manager $manager) {}
 
-    public function __construct(Manager $manager)
+    public function getIndex($group = null): View
     {
-        $this->manager = $manager;
-    }
+        $groups = Translation::ofSite()
+            ->selectDistinctGroup()
+            ->whereNotIn('group', $this->manager->getConfig('exclude_groups'))
+            ->orderBy('group')
+            ->pluck('group', 'group')
+            ->all();
 
-    public function getIndex($group = null)
-    {
-        $locales = $this->manager->getLocales();
-        $groups = Translation::groupBy('group');
-        $excludedGroups = $this->manager->getConfig('exclude_groups');
-        if($excludedGroups){
-            $groups->whereNotIn('group', $excludedGroups);
-        }
+        $rows = Translation::ofSite()->where('group', $group)->orderBy('key')->get();
 
-        $groups = $groups->select('group')->orderBy('group')->get()->pluck('group', 'group');
-        if ($groups instanceof Collection) {
-            $groups = $groups->all();
-        }
-        $groups = [''=>'Choose a group'] + $groups;
-        $numChanged = Translation::where('group', $group)->where('status', Translation::STATUS_CHANGED)->count();
-
-
-        $allTranslations = Translation::where('group', $group)->orderBy('key', 'asc')->get();
-        $numTranslations = count($allTranslations);
         $translations = [];
-        foreach($allTranslations as $translation){
+
+        foreach ($rows as $translation) {
             $translations[$translation->key][$translation->locale] = $translation;
         }
 
-         return view('translation-manager::index')
+        return view('translation-manager::index')
             ->with('translations', $translations)
-            ->with('locales', $locales)
-            ->with('groups', $groups)
+            ->with('locales', $this->manager->getLocales())
+            ->with('groups', ['' => 'Choose a group'] + $groups)
             ->with('group', $group)
-            ->with('numTranslations', $numTranslations)
-            ->with('numChanged', $numChanged)
-            ->with('editUrl', $group ? action('\Barryvdh\TranslationManager\Controller@postEdit', [$group]) : null)
+            ->with('numTranslations', $rows->count())
+            ->with('numChanged', $rows->where('status', Translation::STATUS_CHANGED)->count())
+            ->with('editUrl', $group ? action([self::class, 'postEdit'], [$group]) : null)
             ->with('deleteEnabled', (bool) $this->manager->getConfig('delete_enabled'));
     }
 
-    public function getView($group = null)
+    public function getView($group = null): View
     {
         return $this->getIndex($group);
     }
 
-    protected function loadLocales()
+    public function postAdd(Request $request, $group): RedirectResponse
     {
-        //Set the default locale as the first one.
-        $locales = Translation::groupBy('locale')
-            ->select('locale')
-            ->get()
-            ->pluck('locale');
+        $this->guardGroup($group);
 
-        if ($locales instanceof Collection) {
-            $locales = $locales->all();
-        }
-        $locales = array_merge([config('app.locale')], $locales);
-        return array_unique($locales);
-    }
+        $data = $request->validate(['keys' => ['required', 'string']]);
 
-    public function postAdd($group = null)
-    {
-        $keys = explode("\n", request()->get('keys'));
-
-        foreach($keys as $key){
+        foreach (preg_split('/\R/', $data['keys']) as $key) {
             $key = trim($key);
-            if($group && $key){
+
+            if ($key !== '') {
                 $this->manager->missingKey('*', $group, $key);
             }
         }
+
         return redirect()->back();
     }
 
-    public function postEdit($group = null)
+    public function postEdit(Request $request, $group): array
     {
-        if(!in_array($group, $this->manager->getConfig('exclude_groups'))) {
-            $name = request()->get('name');
-            $value = request()->get('value');
+        $this->guardGroup($group);
 
-            list($locale, $key) = explode('|', $name, 2);
-            $translation = Translation::firstOrNew([
-                'locale' => $locale,
-                'group' => $group,
-                'key' => $key,
-            ]);
-            $translation->value = (string) $value ?: null;
-            $translation->status = Translation::STATUS_CHANGED;
-            $translation->save();
-            return array('status' => 'ok');
-        }
-    }
+        $data = $request->validate([
+            'name' => ['required', 'string', 'regex:/^[^|]+\|.+$/s'],
+            'value' => ['nullable', 'string'],
+        ]);
 
-    public function postDelete($group, $key)
-    {
-        if(!in_array($group, $this->manager->getConfig('exclude_groups')) && $this->manager->getConfig('delete_enabled')) {
-            Translation::where('group', $group)->where('key', $key)->delete();
-            return ['status' => 'ok'];
-        }
-    }
+        [$locale, $key] = explode('|', $data['name'], 2);
 
-    public function postImport(Request $request)
-    {
-        $replace = $request->get('replace', false);
-        $counter = $this->manager->importTranslations($replace);
+        abort_unless($this->manager->isValidLocale($locale), 422, 'Invalid locale.');
 
-        return ['status' => 'ok', 'counter' => $counter];
-    }
-
-    public function postFind()
-    {
-        $numFound = $this->manager->findTranslations();
-
-        return ['status' => 'ok', 'counter' => (int) $numFound];
-    }
-
-    public function postPublish($group = null)
-    {
-         $json = false;
-
-        if($group === '_json'){
-            $json = true;
-        }
-
-        $this->manager->exportTranslations($group, null, null, $json);
+        $this->saveTranslation($group, $locale, $key, $data['value'] ?? null);
 
         return ['status' => 'ok'];
     }
 
-    public function postAddGroup(Request $request)
+    public function postDelete(Request $request, $group, $key): array
     {
-        $group = $this->sanitizeFilename($request->input('new-group'));
-        if ($group)
-        {
-            return redirect()->action('\Barryvdh\TranslationManager\Controller@getView',$group);
-        }
-        else
-        {
-            return redirect()->back();
-        }
+        $this->guardGroup($group);
+
+        abort_unless($this->manager->getConfig('delete_enabled'), 403, 'Deleting translations is disabled.');
+
+        // Keys may contain characters such as "/" or "?" that do not survive in a URL,
+        // so the web interface sends the key in the request body.
+        $data = $request->validate(['key' => ['nullable', 'string']]);
+
+        Translation::ofSite()
+            ->where('group', $group)
+            ->where('key', $data['key'] ?? $key)
+            ->delete();
+
+        return ['status' => 'ok'];
     }
 
-    public function postAddLocale(Request $request)
+    public function postImport(Request $request): array
     {
-        $locales = $this->manager->getLocales();
-        $newLocale = $this->sanitizeFilename($request->input('new-locale'));
-        if (!$newLocale || in_array($newLocale, $locales)) {
+        $request->validate(['replace' => ['nullable', 'boolean']]);
+
+        $counter = $this->manager->importTranslations($request->boolean('replace'));
+
+        return ['status' => 'ok', 'counter' => $counter];
+    }
+
+    public function postFind(): array
+    {
+        return ['status' => 'ok', 'counter' => $this->manager->findTranslations()];
+    }
+
+    public function postPublish($group): array
+    {
+        if ($group !== '*') {
+            $this->guardGroup($group);
+        }
+
+        $this->manager->exportTranslations($group);
+
+        return ['status' => 'ok'];
+    }
+
+    public function postAddGroup(Request $request): RedirectResponse
+    {
+        $data = $request->validate(['new-group' => ['nullable', 'string']]);
+
+        $group = $this->sanitizeFilename($data['new-group'] ?? '');
+
+        if ($group === '') {
             return redirect()->back();
         }
-        $this->manager->addLocale($newLocale);
+
+        return redirect()->action([self::class, 'getView'], [$group]);
+    }
+
+    public function postAddLocale(Request $request): RedirectResponse
+    {
+        $data = $request->validate(['new-locale' => ['nullable', 'string']]);
+
+        $locale = $this->sanitizeFilename($data['new-locale'] ?? '');
+
+        if ($locale !== '' && $locale !== 'vendor' && ! in_array($locale, $this->manager->getLocales(), true)) {
+            $this->manager->addLocale($locale);
+        }
+
         return redirect()->back();
     }
 
-    public function postRemoveLocale(Request $request)
+    public function postRemoveLocale(Request $request): RedirectResponse
     {
-        foreach ($request->input('remove-locale', []) as $locale => $val) {
-            $this->manager->removeLocale($locale);
+        $data = $request->validate(['remove-locale' => ['required', 'array']]);
+
+        foreach (array_keys($data['remove-locale']) as $locale) {
+            $this->manager->removeLocale((string) $locale);
         }
+
         return redirect()->back();
     }
 
-    public function postTranslateMissing(Request $request){
+    /**
+     * Fill the empty translations of a group using tanmuhittin/laravel-google-translate.
+     */
+    public function postTranslateMissing(Request $request): RedirectResponse
+    {
+        $data = $request->validate([
+            'base-locale' => ['required', 'string'],
+            'new-locale' => ['required', 'string'],
+            'file' => ['required', 'string'],
+        ]);
+
+        $group = $data['file'];
+        $this->guardGroup($group);
+
         $locales = $this->manager->getLocales();
-        $newLocale = str_replace([], '-', trim($request->input('new-locale')));
-        if($request->has('with-translations') && $request->has('base-locale') && in_array($request->input('base-locale'),$locales) && $request->has('file') && in_array($newLocale, $locales)){
-            $base_locale = $request->get('base-locale');
-            $group = $request->get('file');
-            $base_strings = Translation::where('group', $group)->where('locale', $base_locale)->get();
-            foreach ($base_strings as $base_string) {
-                $base_query = Translation::where('group', $group)->where('locale', $newLocale)->where('key', $base_string->key);
-                if ($base_query->exists() && $base_query->whereNotNull('value')->exists()) {
-                    // Translation already exists. Skip
-                    continue;
-                }
-                $translated_text = Str::apiTranslateWithAttributes($base_string->value, $newLocale, $base_locale);
-                request()->replace([
-                    'value' => $translated_text,
-                    'name' => $newLocale . '|' . $base_string->key,
-                ]);
-                app()->call(
-                    'Barryvdh\TranslationManager\Controller@postEdit',
-                    [
-                        'group' => $group
-                    ]
-                );
+        $baseLocale = $data['base-locale'];
+        $newLocale = $this->sanitizeFilename($data['new-locale']);
+
+        if (! in_array($baseLocale, $locales, true)) {
+            throw ValidationException::withMessages(['base-locale' => 'The base locale does not exist.']);
+        }
+
+        if (! in_array($newLocale, $locales, true)) {
+            throw ValidationException::withMessages(['new-locale' => 'The target locale does not exist. Add it first.']);
+        }
+
+        if (! Str::hasMacro('apiTranslateWithAttributes')) {
+            throw ValidationException::withMessages([
+                'new-locale' => 'Auto translation requires the tanmuhittin/laravel-google-translate package. '
+                    .'Install it with: composer require tanmuhittin/laravel-google-translate',
+            ]);
+        }
+
+        $translated = Translation::ofTranslatedGroup($group, null)
+            ->where('locale', $newLocale)
+            ->pluck('key')
+            ->flip();
+
+        $sources = Translation::ofTranslatedGroup($group, null)->where('locale', $baseLocale)->get();
+
+        foreach ($sources as $source) {
+            if ($source->value === '' || $translated->has($source->key)) {
+                continue;
             }
+
+            $this->saveTranslation(
+                $group,
+                $newLocale,
+                $source->key,
+                Str::apiTranslateWithAttributes($source->value, $newLocale, $baseLocale)
+            );
         }
+
         return redirect()->back();
     }
 
-    protected function sanitizeFilename($input)
+    protected function saveTranslation(string $group, string $locale, string $key, ?string $value): void
     {
-        $input = Str::ascii(trim($input));
-        return str_replace(
-            ['<', '>', '%', '/', '\\', '.', ' ', '"', "'", '#', '?'],
-            '',
-            $input
-        );
+        $translation = Translation::firstOrNew([
+            'site_id' => null,
+            'locale' => $locale,
+            'group' => $group,
+            'key' => $key,
+        ]);
 
+        $translation->value = $value === '' ? null : $value;
+        $translation->status = Translation::STATUS_CHANGED;
+        $translation->save();
+    }
+
+    protected function guardGroup($group): void
+    {
+        abort_unless($this->manager->isValidGroup($group), 422, 'Invalid translation group.');
+
+        abort_if(
+            in_array($group, $this->manager->getConfig('exclude_groups'), true),
+            403,
+            'This translation group is excluded.'
+        );
+    }
+
+    protected function sanitizeFilename($input): string
+    {
+        return str_replace(
+            ['<', '>', '%', '/', '\\', '.', ' ', '"', "'", '#', '?', '|', "\0"],
+            '',
+            Str::ascii(trim((string) $input))
+        );
     }
 }

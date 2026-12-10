@@ -7,35 +7,21 @@ use Illuminate\Console\Command;
 
 class CleanCommand extends Command
 {
-    /**
-     * The console command name.
-     *
-     * @var string
-     */
-    protected $name = 'translations:clean';
+    protected $signature = 'translations:clean';
 
-    /**
-     * The console command description.
-     *
-     * @var string
-     */
-    protected $description = 'Clean empty translations';
+    protected $description = 'Delete translations that have no value';
 
-    /** @var \Barryvdh\TranslationManager\Manager */
-    protected $manager;
-
-    public function __construct(Manager $manager)
+    public function __construct(protected Manager $manager)
     {
-        $this->manager = $manager;
         parent::__construct();
     }
 
-    /**
-     * Execute the console command.
-     */
-    public function handle()
+    public function handle(): int
     {
         $this->manager->cleanTranslations();
+
         $this->info('Done cleaning translations');
+
+        return self::SUCCESS;
     }
 }

@@ -1,47 +1,46 @@
-<?php namespace Barryvdh\TranslationManager;
+<?php
+
+namespace Barryvdh\TranslationManager;
 
 use Illuminate\Translation\Translator as LaravelTranslator;
-use Illuminate\Events\Dispatcher;
 
-class Translator extends LaravelTranslator {
-
-    /** @var  Dispatcher */
-    protected $events;
+class Translator extends LaravelTranslator
+{
+    protected ?Manager $manager = null;
 
     /**
-     * Get the translation for the given key.
+     * Get the translation for the given key, recording it when it is missing.
      *
      * @param  string  $key
-     * @param  array   $replace
-     * @param  string  $locale
-     * @return string
+     * @param  string|null  $locale
+     * @param  bool  $fallback
+     * @return string|array
      */
-    public function get($key, array $replace = array(), $locale = null, $fallback = true)
+    public function get($key, array $replace = [], $locale = null, $fallback = true)
     {
-        // Get without fallback
+        // Look up without the fallback locale first, to detect missing keys.
         $result = parent::get($key, $replace, $locale, false);
-        if($result === $key){
-            $this->notifyMissingKey($key);
 
-            // Reget with fallback
-            $result = parent::get($key, $replace, $locale, $fallback);
-            
+        if ($result !== $key) {
+            return $result;
         }
 
-        return $result;
+        $this->notifyMissingKey($key);
+
+        return parent::get($key, $replace, $locale, $fallback);
     }
 
-    public function setTranslationManager(Manager $manager)
+    public function setTranslationManager(Manager $manager): void
     {
         $this->manager = $manager;
     }
 
-    protected function notifyMissingKey($key)
+    protected function notifyMissingKey($key): void
     {
-        list($namespace, $group, $item) = $this->parseKey($key);
-        if($this->manager && $namespace === '*' && $group && $item ){
+        [$namespace, $group, $item] = $this->parseKey($key);
+
+        if ($this->manager && $namespace === '*' && $group && $item) {
             $this->manager->missingKey($namespace, $group, $item);
         }
     }
-
 }

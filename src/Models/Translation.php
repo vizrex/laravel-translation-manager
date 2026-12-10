@@ -1,35 +1,50 @@
-<?php namespace Barryvdh\TranslationManager\Models;
+<?php
 
-use function Couchbase\defaultDecoder;
+namespace Barryvdh\TranslationManager\Models;
+
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
-use DB;
+use Illuminate\Support\Carbon;
 
 /**
- * Translation model
+ * @property int $id
+ * @property string|null $site_id
+ * @property int $status
+ * @property string $locale
+ * @property string $group
+ * @property string $key
+ * @property string|null $value
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
  *
- * @property integer $id
- * @property integer $status
- * @property string  $locale
- * @property string  $group
- * @property string  $key
- * @property string  $value
- * @property \Carbon\Carbon $created_at
- * @property \Carbon\Carbon $updated_at
+ * @method static Builder ofSite(int|string|null $siteId = null)
+ * @method static Builder ofTranslatedGroup(string $group, int|string|null $siteId = null)
  */
-class Translation extends Model{
+class Translation extends Model
+{
+    public const STATUS_SAVED = 0;
 
-    const STATUS_SAVED = 0;
-    const STATUS_CHANGED = 1;
+    public const STATUS_CHANGED = 1;
 
     protected $table = 'ltm_translations';
-    protected $guarded = array('id', 'created_at', 'updated_at');
 
-    public function scopeOfTranslatedGroup($query, $group , $siteId = null )
+    protected $guarded = ['id', 'created_at', 'updated_at'];
+
+    /**
+     * Rows of one site. Without a site, only rows that belong to no site.
+     */
+    public function scopeOfSite(Builder $query, $siteId = null): Builder
     {
-        return $query->where('group', $group)->where('site_id', $siteId)->whereNotNull('value');
+        return $query->where('site_id', blank($siteId) ? null : (string) $siteId);
     }
 
-    public function scopeOrderByGroupKeys($query, $ordered) {
+    public function scopeOfTranslatedGroup(Builder $query, $group, $siteId = null): Builder
+    {
+        return $this->scopeOfSite($query, $siteId)->where('group', $group)->whereNotNull('value');
+    }
+
+    public function scopeOrderByGroupKeys(Builder $query, $ordered): Builder
+    {
         if ($ordered) {
             $query->orderBy('group')->orderBy('key');
         }
@@ -37,35 +52,13 @@ class Translation extends Model{
         return $query;
     }
 
-    public function scopeSelectDistinctGroup($query)
+    public function scopeSelectDistinctGroup(Builder $query): Builder
     {
-        $select = '';
-
-        switch (DB::getDriverName()){
-            case 'mysql':
-            case 'mariadb':
-                $select = 'DISTINCT `group`';
-                break;
-            default:
-                $select = 'DISTINCT "group"';
-                break;
-        }
-
-        return $query->select(DB::raw($select));
+        return $query->select('group')->distinct();
     }
 
-    /**
-     * Get the current connection name for the model.
-     *
-     * @return string|null
-     */
     public function getConnectionName()
     {
-        if ($connection = config('translation-manager.db_connection')){
-            return $connection;
-        }
-
-        return parent::getConnectionName();
+        return config('translation-manager.db_connection') ?: parent::getConnectionName();
     }
-
 }

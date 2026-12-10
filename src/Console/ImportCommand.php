@@ -4,66 +4,38 @@ namespace Barryvdh\TranslationManager\Console;
 
 use Barryvdh\TranslationManager\Manager;
 use Illuminate\Console\Command;
-use Symfony\Component\Console\Input\InputOption;
+use InvalidArgumentException;
 
 class ImportCommand extends Command
 {
-    /**
-     * The console command name.
-     *
-     * @var string
-     */
-    protected $signature = 'translations:import {path?} {siteId?}';
+    protected $signature = 'translations:import
+        {path? : Language directory to import from (defaults to the application lang directory)}
+        {siteId? : Site to store the translations under}
+        {--R|replace : Replace existing translations with the values from the files}';
 
-    /**
-     * The console command description.
-     *
-     * @var string
-     */
-    protected $description = 'Import translations from the PHP sources';
+    protected $description = 'Import translations from the language files into the database';
 
-    /** @var \Barryvdh\TranslationManager\Manager */
-    protected $manager;
-
-    public function __construct(Manager $manager)
+    public function __construct(protected Manager $manager)
     {
         parent::__construct();
-        $this->manager = $manager;
     }
 
-    /**
-     * Execute the console command.
-     */
-    public function handle()
+    public function handle(): int
     {
-//        $replace = $this->option('replace');
-        $replace = false;
-        $path = $this->argument('path');
-        $siteId = $this->argument('siteId');
+        try {
+            $counter = $this->manager->importTranslations(
+                (bool) $this->option('replace'),
+                $this->argument('path'),
+                $this->argument('siteId')
+            );
+        } catch (InvalidArgumentException $exception) {
+            $this->error($exception->getMessage());
 
-        if (!empty($path) && !empty($siteId))
-        {
-            $counter = $this->manager->importTranslations($replace,$path, $siteId);
-        }
-        else
-        {
-            $counter = $this->manager->importTranslations($replace);
+            return self::FAILURE;
         }
 
+        $this->info("Done importing, processed {$counter} items!");
 
-
-        $this->info('Done importing, processed '.$counter.' items!');
-    }
-
-    /**
-     * Get the console command options.
-     *
-     * @return array
-     */
-    protected function getOptions()
-    {
-        return [
-            ['replace', 'R', InputOption::VALUE_NONE, 'Replace existing keys'],
-        ];
+        return self::SUCCESS;
     }
 }

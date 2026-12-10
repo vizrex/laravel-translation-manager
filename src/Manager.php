@@ -2,32 +2,39 @@
 
 namespace Barryvdh\TranslationManager;
 
-use Illuminate\Support\Arr;
-use Illuminate\Support\Str;
-use Symfony\Component\Finder\Finder;
-use Illuminate\Filesystem\Filesystem;
+use Barryvdh\TranslationManager\Events\TranslationsExportedEvent;
+use Barryvdh\TranslationManager\Models\Translation;
 use Illuminate\Contracts\Events\Dispatcher;
 use Illuminate\Contracts\Foundation\Application;
-use Barryvdh\TranslationManager\Models\Translation;
-use Barryvdh\TranslationManager\Events\TranslationsExportedEvent;
+use Illuminate\Filesystem\Filesystem;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Str;
+use InvalidArgumentException;
+use Symfony\Component\Finder\Finder;
 
 class Manager
 {
-    const JSON_GROUP = '_json';
+    public const JSON_GROUP = '_json';
 
-    /** @var \Illuminate\Contracts\Foundation\Application */
+    /** @var Application */
     protected $app;
-    /** @var \Illuminate\Filesystem\Filesystem */
+
+    /** @var Filesystem */
     protected $files;
-    /** @var \Illuminate\Contracts\Events\Dispatcher */
+
+    /** @var Dispatcher */
     protected $events;
 
+    /** @var array<string, mixed> */
     protected $config;
 
-    protected $locales;
+    /** @var list<string> */
+    protected $locales = [];
 
-    protected $ignoreLocales;
+    /** @var list<string> */
+    protected $ignoreLocales = [];
 
+    /** @var string */
     protected $ignoreFilePath;
 
     public function __construct(Application $app, Filesystem $files, Dispatcher $events)
@@ -36,121 +43,155 @@ class Manager
         $this->files = $files;
         $this->events = $events;
         $this->config = $app['config']['translation-manager'];
-        $this->ignoreFilePath = storage_path('.ignore_locales');
-        $this->locales = [];
+        $this->ignoreFilePath = $app->storagePath('.ignore_locales');
         $this->ignoreLocales = $this->getIgnoredLocales();
     }
 
-    protected function getIgnoredLocales()
+    /**
+     * Import language files into the database.
+     *
+     * A language directory holds `{locale}/*.php`, `{locale}.json` and
+     * `vendor/{package}/{locale}/*.php` files.
+     *
+     * @param  bool  $replace  Overwrite values that already exist in the database.
+     * @param  string|null  $base  Language directory to read; defaults to the application's.
+     * @param  int|string|null  $siteId  Site to store the translations under.
+     * @param  string|false|null  $importGroup  Only import PHP files with this name.
+     * @return int Number of translations processed.
+     *
+     * @throws InvalidArgumentException When a custom language directory does not exist.
+     */
+    public function importTranslations($replace = false, $base = null, $siteId = null, $importGroup = null): int
     {
-        if (! $this->files->exists($this->ignoreFilePath)) {
-            return [];
-        }
-        $result = json_decode($this->files->get($this->ignoreFilePath));
+        $customPath = filled($base);
+        $langPath = $customPath ? rtrim($base, '/\\') : $this->app->langPath();
 
-        return ($result && is_array($result)) ? $result : [];
+        if (! $this->files->isDirectory($langPath)) {
+            if ($customPath) {
+                throw new InvalidArgumentException("Language directory [{$base}] does not exist.");
+            }
+
+            return 0;
+        }
+
+        $counter = 0;
+
+        foreach ($this->files->directories($langPath) as $directory) {
+            if (basename($directory) !== 'vendor') {
+                // The application's own files go through Laravel's loader, which also
+                // merges in the framework defaults. Custom paths are read as they are.
+                $counter += $this->importLocaleDirectory($directory, '', ! $customPath, (bool) $replace, $siteId, $importGroup);
+
+                continue;
+            }
+
+            foreach ($this->files->directories($directory) as $packagePath) {
+                $prefix = 'vendor/'.basename($packagePath).'/';
+
+                foreach ($this->files->directories($packagePath) as $localePath) {
+                    $counter += $this->importLocaleDirectory($localePath, $prefix, false, (bool) $replace, $siteId, $importGroup);
+                }
+            }
+        }
+
+        return $counter + $this->importJsonFiles($langPath, $customPath, (bool) $replace, $siteId);
     }
 
-    public function importTranslations($replace = false, $base = null, $siteId = null, $import_group = false)
+    /**
+     * Import all PHP files of a single locale directory.
+     */
+    protected function importLocaleDirectory(string $path, string $groupPrefix, bool $useLoader, bool $replace, $siteId, $importGroup): int
     {
+        $locale = basename($path);
         $counter = 0;
-        //allows for vendor lang files to be properly recorded through recursion.
-        $vendor = true;
-        if ($base == null) {
-            $base = $this->app['path.lang'];
-            $vendor = false;
-        }
 
-        foreach ($this->files->directories($base) as $langPath) {
-            $locale = basename($langPath);
-
-            //import langfiles for each vendor
-            if ($locale == 'vendor') {
-                foreach ($this->files->directories($langPath) as $vendor) {
-                    $counter += $this->importTranslations($replace, $vendor, $siteId);
-                }
-
+        foreach ($this->files->allFiles($path) as $file) {
+            if ($file->getExtension() !== 'php') {
                 continue;
             }
-            $vendorName = $this->files->name($this->files->dirname($langPath));
-            foreach ($this->files->allfiles($langPath) as $file) {
-                $info = pathinfo($file);
-                $group = $info['filename'];
-                if ($import_group) {
-                    if ($import_group !== $group) {
-                        continue;
-                    }
-                }
 
-                if (in_array($group, $this->config['exclude_groups'])) {
-                    continue;
-                }
-                $subLangPath = str_replace($langPath.DIRECTORY_SEPARATOR, '', $info['dirname']);
-                $subLangPath = str_replace(DIRECTORY_SEPARATOR, '/', $subLangPath);
-                $langPath = str_replace(DIRECTORY_SEPARATOR, '/', $langPath);
+            $name = $file->getBasename('.php');
+            $relativeName = str_replace('\\', '/', substr($file->getRelativePathname(), 0, -4));
+            $group = $groupPrefix.$relativeName;
 
-                if ($subLangPath != $langPath) {
-                    $group = $subLangPath.'/'.$group;
-                }
-
-                if (! $vendor) {
-                    $translations = \Lang::getLoader()->load($locale, $group);
-                } else {
-                    $translations = include $file;
-                    $group = 'vendor/'.$vendorName;
-                }
-
-                if ($translations && is_array($translations)) {
-                    foreach (Arr::dot($translations) as $key => $value) {
-                        $importedTranslation = $this->importTranslation($key, $value, $locale, $group, $replace, $siteId);
-                        $counter += $importedTranslation ? 1 : 0;
-                    }
-                }
-            }
-        }
-
-        foreach ($this->files->files($this->app['path.lang']) as $jsonTranslationFile) {
-            if (strpos($jsonTranslationFile, '.json') === false) {
+            if (($importGroup && $importGroup !== $name) || $this->isExcludedGroup($name) || $this->isExcludedGroup($group)) {
                 continue;
             }
-            $locale = basename($jsonTranslationFile, '.json');
-            $group = self::JSON_GROUP;
-            $translations =
-                \Lang::getLoader()->load($locale, '*', '*'); // Retrieves JSON entries of the given locale only
-            if ($translations && is_array($translations)) {
-                foreach ($translations as $key => $value) {
-                    $importedTranslation = $this->importTranslation($key, $value, $locale, $group, $replace, $siteId);
-                    $counter += $importedTranslation ? 1 : 0;
-                }
+
+            $translations = $useLoader
+                ? $this->app['translation.loader']->load($locale, $relativeName)
+                : $this->files->getRequire($file->getPathname());
+
+            if (! is_array($translations)) {
+                continue;
+            }
+
+            foreach (Arr::dot($translations) as $key => $value) {
+                $counter += (int) $this->importTranslation($key, $value, $locale, $group, $replace, $siteId);
             }
         }
 
         return $counter;
     }
 
-    public function importTranslation($key, $value, $locale, $group, $replace = false, $siteId = null)
+    /**
+     * Import the `{locale}.json` files of a language directory.
+     */
+    protected function importJsonFiles(string $langPath, bool $customPath, bool $replace, $siteId): int
     {
+        if ($this->isExcludedGroup(self::JSON_GROUP)) {
+            return 0;
+        }
 
-        // process only string values
+        $counter = 0;
+
+        foreach ($this->files->files($langPath) as $file) {
+            if ($file->getExtension() !== 'json') {
+                continue;
+            }
+
+            $locale = $file->getBasename('.json');
+
+            $translations = $customPath
+                ? json_decode($this->files->get($file->getPathname()), true)
+                : $this->app['translation.loader']->load($locale, '*', '*');
+
+            if (! is_array($translations)) {
+                continue;
+            }
+
+            foreach ($translations as $key => $value) {
+                $counter += (int) $this->importTranslation($key, $value, $locale, self::JSON_GROUP, $replace, $siteId);
+            }
+        }
+
+        return $counter;
+    }
+
+    /**
+     * Store a single translation. Existing values are kept unless $replace is true.
+     *
+     * @return bool False when the value is not a string and was skipped.
+     */
+    public function importTranslation($key, $value, $locale, $group, $replace = false, $siteId = null): bool
+    {
         if (is_array($value)) {
             return false;
         }
+
         $value = (string) $value;
+
         $translation = Translation::firstOrNew([
-            'site_id' => $siteId,
-            'locale' => $locale,
-            'group'  => $group,
-            'key'    => $key,
+            'site_id' => $this->normalizeSiteId($siteId),
+            'locale' => (string) $locale,
+            'group' => (string) $group,
+            'key' => (string) $key,
         ]);
 
-        // Check if the database is different then the files
-        $newStatus = $translation->value === $value ? Translation::STATUS_SAVED : Translation::STATUS_CHANGED;
-        if ($newStatus !== (int) $translation->status) {
-            $translation->status = $newStatus;
-        }
+        // Flag rows where the database differs from the file.
+        $translation->status = $translation->value === $value ? Translation::STATUS_SAVED : Translation::STATUS_CHANGED;
 
-        // Only replace when empty, or explicitly told so
-        if ($replace || ! $translation->value) {
+        if ($replace || blank($translation->value)) {
             $translation->value = $value;
         }
 
@@ -159,207 +200,253 @@ class Manager
         return true;
     }
 
-    public function findTranslations($path = null)
+    /**
+     * Scan PHP, Twig and Vue files for translation calls and add unknown keys to the database.
+     *
+     * @param  string|null  $path  Directory to scan; defaults to the application root.
+     * @return int Number of unique keys found.
+     */
+    public function findTranslations($path = null): int
     {
-        $path = $path ?: base_path();
+        $path = $path ?: $this->app->basePath();
         $groupKeys = [];
         $stringKeys = [];
-        $functions = $this->config['trans_functions'];
+        $functions = implode('|', array_map(
+            fn (string $function): string => preg_quote($function, '/'),
+            $this->config['trans_functions']
+        ));
 
-        $groupPattern =                          // See https://regex101.com/r/WEJqdL/6
-            "[^\w|>]" .                          // Must not have an alphanum or _ or > before real method
-            '(' . implode('|', $functions) . ')' .  // Must start with one of the functions
-            "\(" .                               // Match opening parenthesis
-            "[\'\"]" .                           // Match " or '
-            '(' .                                // Start a new group to match:
-            '[\/a-zA-Z0-9_-]+' .                 // Must start with group
-            "([.](?! )[^\1)]+)+" .               // Be followed by one or more items/keys
-            ')' .                                // Close group
-            "[\'\"]" .                           // Closing quote
-            "[\),]";                             // Close parentheses or new parameter
+        // Keys in `group.key` form, e.g. __('messages.welcome').
+        $groupPattern =
+            '(?<![\w|])(?<!->)'.            // Not part of a longer name, a filter or a method call
+            "(?:{$functions})".             // One of the translation functions
+            '\(\s*'.                        // Opening parenthesis
+            '[\'"]'.                        // Opening quote
+            '('.                            // Capture:
+            '[\/a-zA-Z0-9_-]+'.             // the group
+            '(?:[.](?! )[^\'")]+)+'.        // followed by one or more key segments
+            ')'.
+            '[\'"]'.                        // Closing quote
+            '\s*[\),]';                     // Closing parenthesis or next argument
 
+        // Any quoted string, used for JSON translations, e.g. __('Welcome back').
         $stringPattern =
-            "[^\w]".                                     // Must not have an alphanum before real method
-            '('.implode('|', $functions).')'.             // Must start with one of the functions
-            "\(\s*".                                       // Match opening parenthesis
-            "(?P<quote>['\"])".                            // Match " or ' and store in {quote}
-            "(?P<string>(?:\\\k{quote}|(?!\k{quote}).)*)". // Match any string that can be {quote} escaped
-            "\k{quote}".                                   // Match " or ' previously matched
-            "\s*[\),]";                                    // Close parentheses or new parameter
+            '[^\w]'.
+            "(?:{$functions})".
+            '\(\s*'.
+            '(?P<quote>[\'"])'.                              // Opening quote
+            '(?P<string>(?:\\\\.|(?!\k{quote})[^\\\\])*)'.   // Content, allowing escaped characters
+            '\k{quote}'.                                     // Matching closing quote
+            '\s*[\),]';
 
-        // Find all PHP + Twig files in the app folder, except for storage
-        $finder = new Finder();
-        $finder->in($path)->exclude('storage')->exclude('vendor')->name('*.php')->name('*.twig')->name('*.vue')->files();
+        $finder = Finder::create()
+            ->files()
+            ->in($path)
+            ->exclude(['storage', 'vendor', 'node_modules'])
+            ->name(['*.php', '*.twig', '*.vue']);
 
-        /** @var \Symfony\Component\Finder\SplFileInfo $file */
         foreach ($finder as $file) {
-            // Search the current file for the pattern
-            if (preg_match_all("/$groupPattern/siU", $file->getContents(), $matches)) {
-                // Get all matches
-                foreach ($matches[2] as $key) {
-                    $groupKeys[] = $key;
-                }
+            $contents = $file->getContents();
+
+            if (preg_match_all("/{$groupPattern}/siU", $contents, $matches)) {
+                array_push($groupKeys, ...$matches[1]);
             }
 
-            if (preg_match_all("/$stringPattern/siU", $file->getContents(), $matches)) {
-                foreach ($matches['string'] as $key) {
-                    if (preg_match("/(^[\/a-zA-Z0-9_-]+([.][^\1)\ ]+)+$)/siU", $key, $groupMatches)) {
-                        // group{.group}.key format, already in $groupKeys but also matched here
-                        // do nothing, it has to be treated as a group
-                        continue;
-                    }
+            if (! preg_match_all("/{$stringPattern}/siU", $contents, $matches)) {
+                continue;
+            }
 
-                    //TODO: This can probably be done in the regex, but I couldn't do it.
-                    //skip keys which contain namespacing characters, unless they also contain a
-                    //space, which makes it JSON.
-                    if (! (Str::contains($key, '::') && Str::contains($key, '.'))
-                         || Str::contains($key, ' ')) {
-                        $stringKeys[] = $key;
-                    }
+            foreach ($matches['string'] as $index => $string) {
+                $quote = $matches['quote'][$index];
+                $key = strtr($string, ['\\'.$quote => $quote, '\\\\' => '\\']);
+
+                // `group.key` strings are handled by the group pattern.
+                if ($key === '' || preg_match('/^[\/a-zA-Z0-9_-]+([.][^) ]+)+$/s', $key)) {
+                    continue;
                 }
+
+                // Skip namespaced keys (package::file.key), unless they are sentences.
+                if (Str::contains($key, '::') && Str::contains($key, '.') && ! Str::contains($key, ' ')) {
+                    continue;
+                }
+
+                $stringKeys[] = $key;
             }
         }
-        // Remove duplicates
+
         $groupKeys = array_unique($groupKeys);
         $stringKeys = array_unique($stringKeys);
 
-        // Add the translations to the database, if not existing.
         foreach ($groupKeys as $key) {
-            // Split the group and item
-            list($group, $item) = explode('.', $key, 2);
+            [$group, $item] = explode('.', $key, 2);
             $this->missingKey('', $group, $item);
         }
 
         foreach ($stringKeys as $key) {
-            $group = self::JSON_GROUP;
-            $item = $key;
-            $this->missingKey('', $group, $item);
+            $this->missingKey('', self::JSON_GROUP, $key);
         }
 
-        // Return the number of found translations
-        return count($groupKeys + $stringKeys);
+        return count($groupKeys) + count($stringKeys);
     }
 
-    public function missingKey($namespace, $group, $key)
+    /**
+     * Register a key, without a value, in the application's default locale.
+     */
+    public function missingKey($namespace, $group, $key): void
     {
-        if (! in_array($group, $this->config['exclude_groups'])) {
-            Translation::firstOrCreate([
-                'locale' => $this->app['config']['app.locale'],
-                'group'  => $group,
-                'key'    => $key,
-            ]);
+        if ($this->isExcludedGroup($group) || ! $this->isValidGroup($group)) {
+            return;
         }
+
+        Translation::firstOrCreate([
+            'site_id' => null,
+            'locale' => $this->app['config']['app.locale'],
+            'group' => $group,
+            'key' => $key,
+        ]);
     }
 
-    public function exportTranslations($group = null, $groupPath = null, $siteId = null, $json = false)
+    /**
+     * Write translations from the database back to language files.
+     *
+     * @param  string|null  $group  Group to export, `*` for everything.
+     * @param  string|null  $groupPath  Language directory to write to; defaults to the application's.
+     * @param  int|string|null  $siteId  Only export the translations of this site.
+     * @param  bool  $json  Export the JSON translations instead of a group.
+     *
+     * @throws InvalidArgumentException When the group name would escape the language directory.
+     */
+    public function exportTranslations($group = null, $groupPath = null, $siteId = null, $json = false): void
     {
-        $group = is_null($group) ? null : basename($group);
-        $basePath = $groupPath ?: $this->app['path.lang'];
+        if ($group === '*' && ! $json) {
+            $this->exportAllTranslations($groupPath, $siteId);
 
-        if (! is_null($group) && ! $json) {
-            if (! in_array($group, $this->config['exclude_groups'])) {
-                $vendor = false;
-                if ($group == '*') {
-                    return $this->exportAllTranslations();
-                } else {
-                    if (Str::startsWith($group, 'vendor')) {
-                        $vendor = true;
-                    }
-                }
-
-                $models = [];
-                Translation::ofTranslatedGroup($group, $siteId)
-                    ->orderByGroupKeys(Arr::get($this->config, 'sort_keys', false))
-                    ->chunkById(50000, function ($chunk) use (&$models) {
-                        $models = array_merge($models, $chunk->all());
-                    });
-
-                $tree = $this->makeTree($models);
-
-                foreach ($tree as $locale => $groups) {
-                    $locale = basename($locale);
-                    if (isset($groups[$group])) {
-                        $translations = $groups[$group];
-                        $path = $basePath;
-
-                        $locale_path = $locale.DIRECTORY_SEPARATOR.$group;
-                        if ($vendor) {
-                            $path = $basePath.'/'.$group.'/'.$locale;
-                            $locale_path = Str::after($group, '/');
-                        }
-                        $subfolders = explode(DIRECTORY_SEPARATOR, $locale_path);
-                        array_pop($subfolders);
-
-                        $subfolder_level = '';
-                        foreach ($subfolders as $subfolder) {
-                            $subfolder_level = $subfolder_level.$subfolder.DIRECTORY_SEPARATOR;
-
-                            $temp_path = rtrim($path.DIRECTORY_SEPARATOR.$subfolder_level, DIRECTORY_SEPARATOR);
-                            if (! is_dir($temp_path)) {
-                                mkdir($temp_path, 0777, true);
-                            }
-                        }
-
-                        if ($vendor) {
-                            $path = $path.DIRECTORY_SEPARATOR.'messages.php';
-                        } else {
-                            $path = $path.DIRECTORY_SEPARATOR.$locale.DIRECTORY_SEPARATOR.$group.'.php';
-                        }
-
-                        $output = "<?php\n\nreturn ".var_export($translations, true).';'.\PHP_EOL;
-                        $this->files->put($path, $output);
-                    }
-                }
-                Translation::ofTranslatedGroup($group, $siteId)->update(['status' => Translation::STATUS_SAVED]);
-            }
+            return;
         }
 
-        if ($json) {
-            $tree = $this->makeTree(Translation::ofTranslatedGroup(self::JSON_GROUP)
-                                                ->orderByGroupKeys(Arr::get($this->config, 'sort_keys', false))
-                                                ->get(), true);
-
-            foreach ($tree as $locale => $groups) {
-                if (isset($groups[self::JSON_GROUP])) {
-                    $translations = $groups[self::JSON_GROUP];
-                    $path = $this->app['path.lang'].'/'.$locale.'.json';
-                    $output = json_encode($translations, \JSON_PRETTY_PRINT | \JSON_UNESCAPED_UNICODE);
-                    $this->files->put($path, $output);
-                }
+        if ($json || $group === self::JSON_GROUP) {
+            $this->writeJsonFiles($this->exportPath($groupPath), $siteId);
+        } elseif (filled($group)) {
+            if (! $this->isValidGroup($group)) {
+                throw new InvalidArgumentException("Invalid translation group [{$group}].");
             }
 
-            Translation::ofTranslatedGroup(self::JSON_GROUP)->update(['status' => Translation::STATUS_SAVED]);
+            $this->writeGroupFiles($group, $this->exportPath($groupPath), $siteId);
         }
 
-        $this->events->dispatch(new TranslationsExportedEvent());
+        $this->events->dispatch(new TranslationsExportedEvent);
     }
 
-    public function exportAllTranslations()
+    /**
+     * Export every group, including the JSON translations.
+     *
+     * @param  string|null  $groupPath  Language directory to write to; defaults to the application's.
+     * @param  int|string|null  $siteId  Only export the translations of this site.
+     */
+    public function exportAllTranslations($groupPath = null, $siteId = null): void
     {
-        $groups = Translation::whereNotNull('value')->selectDistinctGroup()->get('group');
+        $basePath = $this->exportPath($groupPath);
+
+        $groups = Translation::ofSite($siteId)->whereNotNull('value')->selectDistinctGroup()->pluck('group');
 
         foreach ($groups as $group) {
-            if ($group->group == self::JSON_GROUP) {
-                $this->exportTranslations(null, null, null, true);
-            } else {
-                $this->exportTranslations($group->group);
+            if ($group === self::JSON_GROUP) {
+                $this->writeJsonFiles($basePath, $siteId);
+            } elseif ($this->isValidGroup($group)) {
+                $this->writeGroupFiles($group, $basePath, $siteId);
             }
         }
 
-        $this->events->dispatch(new TranslationsExportedEvent());
+        $this->events->dispatch(new TranslationsExportedEvent);
     }
 
-    protected function makeTree($translations, $json = false)
+    protected function exportPath($groupPath): string
+    {
+        return filled($groupPath) ? rtrim($groupPath, '/\\') : $this->app->langPath();
+    }
+
+    protected function writeGroupFiles(string $group, string $basePath, $siteId): void
+    {
+        if ($this->isExcludedGroup($group)) {
+            return;
+        }
+
+        $tree = $this->makeTree(
+            Translation::ofTranslatedGroup($group, $siteId)
+                ->orderByGroupKeys(Arr::get($this->config, 'sort_keys', false))
+                ->get()
+        );
+
+        foreach ($tree as $locale => $groups) {
+            if (! isset($groups[$group]) || ! $this->isValidLocale((string) $locale)) {
+                continue;
+            }
+
+            $path = $this->groupFilePath($basePath, (string) $locale, $group);
+
+            $this->files->ensureDirectoryExists(dirname($path));
+            $this->files->put($path, "<?php\n\nreturn ".var_export($groups[$group], true).';'.PHP_EOL);
+        }
+
+        Translation::ofTranslatedGroup($group, $siteId)->update(['status' => Translation::STATUS_SAVED]);
+    }
+
+    /**
+     * Package groups are named `vendor/{package}/{file}`. Groups named just
+     * `vendor/{package}`, as imported by earlier versions, map to messages.php.
+     */
+    protected function groupFilePath(string $basePath, string $locale, string $group): string
+    {
+        if (! Str::startsWith($group, 'vendor/')) {
+            return "{$basePath}/{$locale}/{$group}.php";
+        }
+
+        [, $package, $file] = array_pad(explode('/', $group, 3), 3, 'messages');
+
+        return "{$basePath}/vendor/{$package}/{$locale}/{$file}.php";
+    }
+
+    protected function writeJsonFiles(string $basePath, $siteId): void
+    {
+        if ($this->isExcludedGroup(self::JSON_GROUP)) {
+            return;
+        }
+
+        $tree = $this->makeTree(
+            Translation::ofTranslatedGroup(self::JSON_GROUP, $siteId)
+                ->orderByGroupKeys(Arr::get($this->config, 'sort_keys', false))
+                ->get(),
+            true
+        );
+
+        foreach ($tree as $locale => $groups) {
+            if (! isset($groups[self::JSON_GROUP]) || ! $this->isValidLocale((string) $locale)) {
+                continue;
+            }
+
+            $this->files->ensureDirectoryExists($basePath);
+            $this->files->put(
+                "{$basePath}/{$locale}.json",
+                json_encode($groups[self::JSON_GROUP], JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)
+            );
+        }
+
+        Translation::ofTranslatedGroup(self::JSON_GROUP, $siteId)->update(['status' => Translation::STATUS_SAVED]);
+    }
+
+    protected function makeTree($translations, $json = false): array
     {
         $array = [];
+
         foreach ($translations as $translation) {
-            // For JSON and sentences, do not use dotted notation
-            if ($json || Str::contains($translation->key, [' ']) || Str::endsWith($translation->key, ['.'])) {
-                $this->jsonSet($array[$translation->locale][$translation->group], $translation->key,
-                    $translation->value);
+            $locale = $translation->locale;
+            $group = $translation->group;
+
+            // JSON keys and sentences are stored as-is, not in dot notation.
+            if ($json || Str::contains($translation->key, ' ') || Str::endsWith($translation->key, '.')) {
+                $this->jsonSet($array[$locale][$group], $translation->key, $translation->value);
             } else {
-                Arr::set($array[$translation->locale][$translation->group], $translation->key,
-                    $translation->value);
+                Arr::set($array[$locale][$group], $translation->key, $translation->value);
             }
         }
 
@@ -371,77 +458,153 @@ class Manager
         if (is_null($key)) {
             return $array = $value;
         }
+
         $array[$key] = $value;
 
         return $array;
     }
 
-    public function cleanTranslations()
+    /**
+     * Delete translations that have no value, for all sites.
+     */
+    public function cleanTranslations(): void
     {
         Translation::whereNull('value')->delete();
     }
 
-    public function truncateTranslations()
+    /**
+     * Delete all translations, for all sites.
+     */
+    public function truncateTranslations(): void
     {
         Translation::truncate();
     }
 
-    public function getLocales()
+    /**
+     * Locales known from the configuration, the database and the language directory.
+     *
+     * @return list<string>
+     */
+    public function getLocales(): array
     {
         if (empty($this->locales)) {
-            $locales = array_merge([config('app.locale')],
-                Translation::groupBy('locale')->pluck('locale')->toArray());
-            foreach ($this->files->directories($this->app->langPath()) as $localeDir) {
-                if (($name = $this->files->name($localeDir)) != 'vendor') {
-                    $locales[] = $name;
+            $locales = array_merge(
+                [$this->app['config']['app.locale']],
+                Translation::ofSite()->distinct()->pluck('locale')->all()
+            );
+
+            $langPath = $this->app->langPath();
+
+            if ($this->files->isDirectory($langPath)) {
+                foreach ($this->files->directories($langPath) as $directory) {
+                    if (basename($directory) !== 'vendor') {
+                        $locales[] = basename($directory);
+                    }
                 }
             }
 
-            $this->locales = array_unique($locales);
-            sort($this->locales);
+            $locales = array_unique($locales);
+            sort($locales);
+            $this->locales = $locales;
         }
 
-        return array_diff($this->locales, $this->ignoreLocales);
+        return array_values(array_diff($this->locales, $this->ignoreLocales));
     }
 
-    public function addLocale($locale)
+    /**
+     * Create the directory for a locale and stop ignoring it.
+     *
+     * @throws InvalidArgumentException When the locale is not a valid directory name.
+     */
+    public function addLocale($locale): bool
     {
-        $localeDir = $this->app->langPath().'/'.basename($locale);
+        if (! $this->isValidLocale($locale)) {
+            throw new InvalidArgumentException("Invalid locale [{$locale}].");
+        }
 
-        $this->ignoreLocales = array_diff($this->ignoreLocales, [$locale]);
+        $this->ignoreLocales = array_values(array_diff($this->ignoreLocales, [$locale]));
         $this->saveIgnoredLocales();
-        $this->ignoreLocales = $this->getIgnoredLocales();
+        $this->locales = [];
 
-        if (! $this->files->exists($localeDir) || ! $this->files->isDirectory($localeDir)) {
-            return $this->files->makeDirectory($localeDir);
+        $directory = $this->app->langPath($locale);
+
+        if ($this->files->isDirectory($directory)) {
+            return true;
+        }
+
+        return $this->files->makeDirectory($directory, 0755, true);
+    }
+
+    /**
+     * Hide a locale and delete its translations. Rows belonging to a site are kept.
+     */
+    public function removeLocale($locale): bool
+    {
+        if (blank($locale)) {
+            return false;
+        }
+
+        $this->ignoreLocales = array_values(array_unique(array_merge($this->ignoreLocales, [$locale])));
+        $this->saveIgnoredLocales();
+
+        Translation::ofSite()->where('locale', $locale)->delete();
+
+        return true;
+    }
+
+    protected function getIgnoredLocales(): array
+    {
+        if (! $this->files->exists($this->ignoreFilePath)) {
+            return [];
+        }
+
+        $result = json_decode($this->files->get($this->ignoreFilePath), true);
+
+        return is_array($result) ? array_values($result) : [];
+    }
+
+    protected function saveIgnoredLocales(): void
+    {
+        $this->files->put($this->ignoreFilePath, json_encode($this->ignoreLocales));
+    }
+
+    /**
+     * Whether a group name stays inside the language directory. Slashes are
+     * allowed for groups in sub directories.
+     */
+    public function isValidGroup($group): bool
+    {
+        foreach (explode('/', (string) $group) as $segment) {
+            if (! $this->isValidLocale($segment)) {
+                return false;
+            }
         }
 
         return true;
     }
 
-    protected function saveIgnoredLocales()
+    /**
+     * Whether a locale is usable as a single file or directory name.
+     */
+    public function isValidLocale($locale): bool
     {
-        return $this->files->put($this->ignoreFilePath, json_encode($this->ignoreLocales));
+        $locale = (string) $locale;
+
+        return ! in_array($locale, ['', '.', '..'], true) && strpbrk($locale, "/\\\0") === false;
     }
 
-    public function removeLocale($locale)
+    protected function isExcludedGroup($group): bool
     {
-        if (! $locale) {
-            return false;
-        }
-        $this->ignoreLocales = array_merge($this->ignoreLocales, [$locale]);
-        $this->saveIgnoredLocales();
-        $this->ignoreLocales = $this->getIgnoredLocales();
+        return in_array($group, $this->config['exclude_groups'], true);
+    }
 
-        Translation::where('locale', $locale)->delete();
+    protected function normalizeSiteId($siteId): ?string
+    {
+        return blank($siteId) ? null : (string) $siteId;
     }
 
     public function getConfig($key = null)
     {
-        if ($key == null) {
-            return $this->config;
-        } else {
-            return $this->config[$key];
-        }
+        return $key === null ? $this->config : ($this->config[$key] ?? null);
     }
 }

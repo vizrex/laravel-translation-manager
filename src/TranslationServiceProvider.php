@@ -1,41 +1,28 @@
-<?php namespace Barryvdh\TranslationManager;
+<?php
+
+namespace Barryvdh\TranslationManager;
 
 use Illuminate\Translation\TranslationServiceProvider as BaseTranslationServiceProvider;
 
-class TranslationServiceProvider extends BaseTranslationServiceProvider {
-
-
-    /**
-     * Register the service provider.
-     *
-     * @return void
-     */
+/**
+ * Optional replacement for Laravel's provider that records missing translation keys.
+ */
+class TranslationServiceProvider extends BaseTranslationServiceProvider
+{
     public function register()
     {
-
         $this->registerLoader();
 
-        $this->app->singleton('translator', function($app)
-        {
-            $loader = $app['translation.loader'];
+        $this->app->singleton('translator', function ($app) {
+            $translator = new Translator($app['translation.loader'], $app->getLocale());
 
-            // When registering the translator component, we'll need to set the default
-            // locale as well as the fallback locale. So, we'll grab the application
-            // configuration so we can easily get both of these values from there.
-            $locale = $app['config']['app.locale'];
+            $translator->setFallback($app->getFallbackLocale());
 
-            $trans = new Translator($loader, $locale);
-
-            $trans->setFallback($app['config']['app.fallback_locale']);
-
-            if($app->bound('translation-manager')){
-                $trans->setTranslationManager($app['translation-manager']);
+            if ($app->bound('translation-manager')) {
+                $translator->setTranslationManager($app['translation-manager']);
             }
 
-            return $trans;
+            return $translator;
         });
-
     }
-
-
 }

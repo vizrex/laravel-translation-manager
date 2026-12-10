@@ -4,55 +4,58 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Routes group config
+    | Routes
     |--------------------------------------------------------------------------
     |
-    | The default group settings for the elFinder routes.
+    | Route group settings for the web interface. The "web" middleware is needed
+    | for sessions and CSRF protection. Anyone who passes this middleware can
+    | edit and publish translations, so restrict it to trusted users.
     |
     */
-    'route'          => [
-        'prefix'     => 'translations',
-        'middleware' => 'auth',
+    'route' => [
+        'prefix' => 'translations',
+        'middleware' => ['web', 'auth'],
     ],
 
-    /**
-     * Enable deletion of translations
-     *
-     * @type boolean
-     */
+    /*
+    |--------------------------------------------------------------------------
+    | Deleting
+    |--------------------------------------------------------------------------
+    |
+    | Whether translation keys can be deleted in the web interface.
+    |
+    */
     'delete_enabled' => true,
 
-    /**
-     * Exclude specific groups from Laravel Translation Manager.
-     * This is useful if, for example, you want to avoid editing the official Laravel language files.
-     *
-     * @type array
-     *
-     *    array(
-     *        'pagination',
-     *        'reminders',
-     *        'validation',
-     *    )
-     */
+    /*
+    |--------------------------------------------------------------------------
+    | Excluded groups
+    |--------------------------------------------------------------------------
+    |
+    | Groups that are never imported, edited or exported, for example
+    | ['pagination', 'passwords', 'validation'].
+    |
+    */
     'exclude_groups' => [],
 
-    /**
-     * Exclude specific languages from Laravel Translation Manager.
-     *
-     * @type array
-     *
-     *    array(
-     *        'fr',
-     *        'de',
-     *    )
-     */
-    'exclude_langs'  => [],
+    /*
+    |--------------------------------------------------------------------------
+    | Sort keys
+    |--------------------------------------------------------------------------
+    |
+    | Write keys in alphabetical order when exporting.
+    |
+    */
+    'sort_keys' => false,
 
-    /**
-     * Export translations with keys output alphabetically.
-     */
-    'sort_keys'     => false,
-
+    /*
+    |--------------------------------------------------------------------------
+    | Translation functions
+    |--------------------------------------------------------------------------
+    |
+    | Function names searched for by "translations:find".
+    |
+    */
     'trans_functions' => [
         'trans',
         'trans_choice',
@@ -66,9 +69,14 @@ return [
         '$trans.get',
     ],
 
-    /**
-     * Database connection name to allow for different db connection for the translations table.
-     */
-    'db_connection' => env('TRANSLATION_MANAGER_DB_CONNECTION', null),
+    /*
+    |--------------------------------------------------------------------------
+    | Database connection
+    |--------------------------------------------------------------------------
+    |
+    | Connection for the translations table. Null uses the default connection.
+    |
+    */
+    'db_connection' => env('TRANSLATION_MANAGER_DB_CONNECTION'),
 
 ];
