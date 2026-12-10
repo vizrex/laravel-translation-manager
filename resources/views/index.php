@@ -1,332 +1,425 @@
 <?php
 /** @see \Barryvdh\TranslationManager\Controller::getIndex() */
 /** @var array $translations */
-/** @var array|string[] $groups */
-/** @var array|string[] $locales */
-/** @var string $group */
+/** @var string[] $groups */
+/** @var string[] $locales */
+/** @var string|null $group */
 /** @var int $numTranslations */
 /** @var int $numChanged */
-/** @var string $editUrl */
+/** @var string|null $editUrl */
 /** @var bool $deleteEnabled */
+
+use Barryvdh\TranslationManager\Controller;
+
+$url = fn (string $method, array $parameters = []): string => e(action([Controller::class, $method], $parameters));
 ?>
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
     <meta charset="utf-8">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge,chrome=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="csrf-token" content="<?= e(csrf_token()) ?>">
     <title>Translation Manager</title>
-    <link rel="stylesheet" href="https://maxcdn.bootstrapcdn.com/bootstrap/3.3.6/css/bootstrap.min.css" integrity="sha384-1q8mTJOASx8j1Au+a5WDVnPi2lkFfwwEAa8hDDdjZlpLegxhjVME1fgjWPGmkzs7" crossorigin="anonymous">
-    <script src="//code.jquery.com/jquery-1.11.0.min.js"></script>
-    <script src="https://maxcdn.bootstrapcdn.com/bootstrap/3.3.6/js/bootstrap.min.js" integrity="sha384-0mSbJDEHialfmuBBQP6A4Qrprq5OVfW37PRR3j5ELqxss1yVqOtnepnHVP9aJ7xS" crossorigin="anonymous"></script>
-    <link href="//cdnjs.cloudflare.com/ajax/libs/x-editable/1.5.0/bootstrap3-editable/css/bootstrap-editable.css" rel="stylesheet"/>
-    <script src="//cdnjs.cloudflare.com/ajax/libs/x-editable/1.5.0/bootstrap3-editable/js/bootstrap-editable.min.js"></script>
-    <script src="//cdnjs.cloudflare.com/ajax/libs/jquery-cookie/1.4.1/jquery.cookie.js"></script>
-    <script>//https://github.com/rails/jquery-ujs/blob/master/src/rails.js
-        (function(e,t){if(e.rails!==t){e.error("jquery-ujs has already been loaded!")}var n;var r=e(document);e.rails=n={linkClickSelector:"a[data-confirm], a[data-method], a[data-remote], a[data-disable-with]",buttonClickSelector:"button[data-remote], button[data-confirm]",inputChangeSelector:"select[data-remote], input[data-remote], textarea[data-remote]",formSubmitSelector:"form",formInputClickSelector:"form input[type=submit], form input[type=image], form button[type=submit], form button:not([type])",disableSelector:"input[data-disable-with], button[data-disable-with], textarea[data-disable-with]",enableSelector:"input[data-disable-with]:disabled, button[data-disable-with]:disabled, textarea[data-disable-with]:disabled",requiredInputSelector:"input[name][required]:not([disabled]),textarea[name][required]:not([disabled])",fileInputSelector:"input[type=file]",linkDisableSelector:"a[data-disable-with]",buttonDisableSelector:"button[data-remote][data-disable-with]",CSRFProtection:function(t){var n=e('meta[name="csrf-token"]').attr("content");if(n)t.setRequestHeader("X-CSRF-Token",n)},refreshCSRFTokens:function(){var t=e("meta[name=csrf-token]").attr("content");var n=e("meta[name=csrf-param]").attr("content");e('form input[name="'+n+'"]').val(t)},fire:function(t,n,r){var i=e.Event(n);t.trigger(i,r);return i.result!==false},confirm:function(e){return confirm(e)},ajax:function(t){return e.ajax(t)},href:function(e){return e.attr("href")},handleRemote:function(r){var i,s,o,u,a,f,l,c;if(n.fire(r,"ajax:before")){u=r.data("cross-domain");a=u===t?null:u;f=r.data("with-credentials")||null;l=r.data("type")||e.ajaxSettings&&e.ajaxSettings.dataType;if(r.is("form")){i=r.attr("method");s=r.attr("action");o=r.serializeArray();var h=r.data("ujs:submit-button");if(h){o.push(h);r.data("ujs:submit-button",null)}}else if(r.is(n.inputChangeSelector)){i=r.data("method");s=r.data("url");o=r.serialize();if(r.data("params"))o=o+"&"+r.data("params")}else if(r.is(n.buttonClickSelector)){i=r.data("method")||"get";s=r.data("url");o=r.serialize();if(r.data("params"))o=o+"&"+r.data("params")}else{i=r.data("method");s=n.href(r);o=r.data("params")||null}c={type:i||"GET",data:o,dataType:l,beforeSend:function(e,i){if(i.dataType===t){e.setRequestHeader("accept","*/*;q=0.5, "+i.accepts.script)}if(n.fire(r,"ajax:beforeSend",[e,i])){r.trigger("ajax:send",e)}else{return false}},success:function(e,t,n){r.trigger("ajax:success",[e,t,n])},complete:function(e,t){r.trigger("ajax:complete",[e,t])},error:function(e,t,n){r.trigger("ajax:error",[e,t,n])},crossDomain:a};if(f){c.xhrFields={withCredentials:f}}if(s){c.url=s}return n.ajax(c)}else{return false}},handleMethod:function(r){var i=n.href(r),s=r.data("method"),o=r.attr("target"),u=e("meta[name=csrf-token]").attr("content"),a=e("meta[name=csrf-param]").attr("content"),f=e('<form method="post" action="'+i+'"></form>'),l='<input name="_method" value="'+s+'" type="hidden" />';if(a!==t&&u!==t){l+='<input name="'+a+'" value="'+u+'" type="hidden" />'}if(o){f.attr("target",o)}f.hide().append(l).appendTo("body");f.submit()},formElements:function(t,n){return t.is("form")?e(t[0].elements).filter(n):t.find(n)},disableFormElements:function(t){n.formElements(t,n.disableSelector).each(function(){n.disableFormElement(e(this))})},disableFormElement:function(e){var t=e.is("button")?"html":"val";e.data("ujs:enable-with",e[t]());e[t](e.data("disable-with"));e.prop("disabled",true)},enableFormElements:function(t){n.formElements(t,n.enableSelector).each(function(){n.enableFormElement(e(this))})},enableFormElement:function(e){var t=e.is("button")?"html":"val";if(e.data("ujs:enable-with"))e[t](e.data("ujs:enable-with"));e.prop("disabled",false)},allowAction:function(e){var t=e.data("confirm"),r=false,i;if(!t){return true}if(n.fire(e,"confirm")){r=n.confirm(t);i=n.fire(e,"confirm:complete",[r])}return r&&i},blankInputs:function(t,n,r){var i=e(),s,o,u=n||"input,textarea",a=t.find(u);a.each(function(){s=e(this);o=s.is("input[type=checkbox],input[type=radio]")?s.is(":checked"):s.val();if(!o===!r){if(s.is("input[type=radio]")&&a.filter('input[type=radio]:checked[name="'+s.attr("name")+'"]').length){return true}i=i.add(s)}});return i.length?i:false},nonBlankInputs:function(e,t){return n.blankInputs(e,t,true)},stopEverything:function(t){e(t.target).trigger("ujs:everythingStopped");t.stopImmediatePropagation();return false},disableElement:function(e){e.data("ujs:enable-with",e.html());e.html(e.data("disable-with"));e.bind("click.railsDisable",function(e){return n.stopEverything(e)})},enableElement:function(e){if(e.data("ujs:enable-with")!==t){e.html(e.data("ujs:enable-with"));e.removeData("ujs:enable-with")}e.unbind("click.railsDisable")}};if(n.fire(r,"rails:attachBindings")){e.ajaxPrefilter(function(e,t,r){if(!e.crossDomain){n.CSRFProtection(r)}});r.delegate(n.linkDisableSelector,"ajax:complete",function(){n.enableElement(e(this))});r.delegate(n.buttonDisableSelector,"ajax:complete",function(){n.enableFormElement(e(this))});r.delegate(n.linkClickSelector,"click.rails",function(r){var i=e(this),s=i.data("method"),o=i.data("params"),u=r.metaKey||r.ctrlKey;if(!n.allowAction(i))return n.stopEverything(r);if(!u&&i.is(n.linkDisableSelector))n.disableElement(i);if(i.data("remote")!==t){if(u&&(!s||s==="GET")&&!o){return true}var a=n.handleRemote(i);if(a===false){n.enableElement(i)}else{a.error(function(){n.enableElement(i)})}return false}else if(i.data("method")){n.handleMethod(i);return false}});r.delegate(n.buttonClickSelector,"click.rails",function(t){var r=e(this);if(!n.allowAction(r))return n.stopEverything(t);if(r.is(n.buttonDisableSelector))n.disableFormElement(r);var i=n.handleRemote(r);if(i===false){n.enableFormElement(r)}else{i.error(function(){n.enableFormElement(r)})}return false});r.delegate(n.inputChangeSelector,"change.rails",function(t){var r=e(this);if(!n.allowAction(r))return n.stopEverything(t);n.handleRemote(r);return false});r.delegate(n.formSubmitSelector,"submit.rails",function(r){var i=e(this),s=i.data("remote")!==t,o,u;if(!n.allowAction(i))return n.stopEverything(r);if(i.attr("novalidate")==t){o=n.blankInputs(i,n.requiredInputSelector);if(o&&n.fire(i,"ajax:aborted:required",[o])){return n.stopEverything(r)}}if(s){u=n.nonBlankInputs(i,n.fileInputSelector);if(u){setTimeout(function(){n.disableFormElements(i)},13);var a=n.fire(i,"ajax:aborted:file",[u]);if(!a){setTimeout(function(){n.enableFormElements(i)},13)}return a}n.handleRemote(i);return false}else{setTimeout(function(){n.disableFormElements(i)},13)}});r.delegate(n.formInputClickSelector,"click.rails",function(t){var r=e(this);if(!n.allowAction(r))return n.stopEverything(t);var i=r.attr("name"),s=i?{name:i,value:r.val()}:null;r.closest("form").data("ujs:submit-button",s)});r.delegate(n.formSubmitSelector,"ajax:send.rails",function(t){if(this==t.target)n.disableFormElements(e(this))});r.delegate(n.formSubmitSelector,"ajax:complete.rails",function(t){if(this==t.target)n.enableFormElements(e(this))});e(function(){n.refreshCSRFTokens()})}})(jQuery)
-    </script>
+    <link rel="stylesheet"
+          href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/css/bootstrap.min.css"
+          integrity="sha384-yEPZ7jP9S0QKiUQ0m3jjsO4ProIW7wvR9gXkI7JOGa2XVsw53Yke2bsdkBbjmmiX"
+          crossorigin="anonymous">
     <style>
-        a.status-1{
-            font-weight: bold;
-        }
+        .translation { min-width: 3rem; white-space: pre-wrap; overflow-wrap: anywhere; text-align: start; }
+        .translation.status-1 { font-weight: bold; }
+        .translation:empty::before { content: "Empty"; font-style: italic; color: var(--bs-secondary-color); }
+        .translations thead th { position: sticky; top: 0; background: var(--bs-body-bg); z-index: 1; }
     </style>
-    <script>
-        jQuery(document).ready(function($){
-
-            $.ajaxSetup({
-                beforeSend: function(xhr, settings) {
-                    console.log('beforesend');
-                    settings.data += "&_token=<?php echo csrf_token() ?>";
-                }
-            });
-
-            $('.editable').editable().on('hidden', function(e, reason){
-                var locale = $(this).data('locale');
-                if(reason === 'save'){
-                    $(this).removeClass('status-0').addClass('status-1');
-                }
-                if(reason === 'save' || reason === 'nochange') {
-                    var $next = $(this).closest('tr').next().find('.editable.locale-'+locale);
-                    setTimeout(function() {
-                        $next.editable('show');
-                    }, 300);
-                }
-            });
-
-            $('.group-select').on('change', function(){
-                var group = $(this).val();
-                if (group) {
-                    window.location.href = '<?php echo action('\Barryvdh\TranslationManager\Controller@getView') ?>/'+$(this).val();
-                } else {
-                    window.location.href = '<?php echo action('\Barryvdh\TranslationManager\Controller@getIndex') ?>';
-                }
-            });
-
-            $("a.delete-key").on('confirm:complete',function(event,result){
-                if(result)
-                {
-                    var row = $(this).closest('tr');
-                    var url = $(this).attr('href');
-                    var id = row.attr('id');
-                    $.post( url, {id: id}, function(){
-                        row.remove();
-                    } );
-                }
-                return false;
-            });
-
-            $('.form-import').on('ajax:success', function (e, data) {
-                $('div.success-import strong.counter').text(data.counter);
-                $('div.success-import').slideDown();
-                window.location.reload();
-            });
-
-            $('.form-find').on('ajax:success', function (e, data) {
-                $('div.success-find strong.counter').text(data.counter);
-                $('div.success-find').slideDown();
-                window.location.reload();
-            });
-
-            $('.form-publish').on('ajax:success', function (e, data) {
-                $('div.success-publish').slideDown();
-            });
-
-            $('.form-publish-all').on('ajax:success', function (e, data) {
-                $('div.success-publish-all').slideDown();
-            });
-            $('.enable-auto-translate-group').click(function (event) {
-                event.preventDefault();
-                $('.autotranslate-block-group').removeClass('hidden');
-                $('.enable-auto-translate-group').addClass('hidden');
-            })
-            $('#base-locale').change(function (event) {
-                console.log($(this).val());
-                $.cookie('base_locale', $(this).val());
-            })
-            if (typeof $.cookie('base_locale') !== 'undefined') {
-                $('#base-locale').val($.cookie('base_locale'));
-            }
-
-        })
-    </script>
 </head>
 <body>
-<header class="navbar navbar-static-top navbar-inverse" id="top" role="banner">
+<nav class="navbar bg-dark mb-3" data-bs-theme="dark">
     <div class="container-fluid">
-        <div class="navbar-header">
-            <button class="navbar-toggle collapsed" type="button" data-toggle="collapse" data-target=".bs-navbar-collapse">
-                <span class="sr-only">Toggle navigation</span>
-                <span class="icon-bar"></span>
-                <span class="icon-bar"></span>
-                <span class="icon-bar"></span>
-            </button>
-            <a href="<?php echo action('\Barryvdh\TranslationManager\Controller@getIndex') ?>" class="navbar-brand">
-                Translation Manager
-            </a>
+        <a class="navbar-brand" href="<?= $url('getIndex') ?>">Translation Manager</a>
+    </div>
+</nav>
+
+<main class="container-fluid pb-4">
+    <p>Warning: translations are not visible until they are exported back to the language files, using the
+        <code>php artisan translations:export</code> command or the publish button.</p>
+
+    <?php if (isset($errors) && $errors->any()) : ?>
+        <div class="alert alert-danger" role="alert">
+            <?php foreach ($errors->all() as $error) : ?>
+                <div><?= e($error) ?></div>
+            <?php endforeach; ?>
         </div>
-    </div>
-</header>
-<div class="container-fluid">
-    <p>Warning, translations are not visible until they are exported back to the app/lang file, using <code>php artisan translation:export</code> command or publish button.</p>
-    <div class="alert alert-success success-import" style="display:none;">
-        <p>Done importing, processed <strong class="counter">N</strong> items! Reload this page to refresh the groups!</p>
-    </div>
-    <div class="alert alert-success success-find" style="display:none;">
-        <p>Done searching for translations, found <strong class="counter">N</strong> items!</p>
-    </div>
-    <div class="alert alert-success success-publish" style="display:none;">
-        <p>Done publishing the translations for group '<?php echo e($group) ?>'!</p>
-    </div>
-    <div class="alert alert-success success-publish-all" style="display:none;">
-        <p>Done publishing the translations for all group!</p>
-    </div>
-    <p>
-        <?php if(!isset($group)) : ?>
-    <form class="form-import" method="POST" action="<?php echo action('\Barryvdh\TranslationManager\Controller@postImport') ?>" data-remote="true" role="form">
-        <input type="hidden" name="_token" value="<?php echo csrf_token(); ?>">
-        <div class="form-group">
-            <div class="row">
-                <div class="col-sm-3">
-                    <select name="replace" class="form-control">
-                        <option value="0">Append new translations</option>
-                        <option value="1">Replace existing translations</option>
-                    </select>
-                </div>
-                <div class="col-sm-2">
-                    <button type="submit" class="btn btn-success btn-block"  data-disable-with="Loading..">Import groups</button>
-                </div>
-            </div>
-        </div>
-    </form>
-    <form class="form-find" method="POST" action="<?php echo action('\Barryvdh\TranslationManager\Controller@postFind') ?>" data-remote="true" role="form" data-confirm="Are you sure you want to scan you app folder? All found translation keys will be added to the database.">
-        <div class="form-group">
-            <input type="hidden" name="_token" value="<?php echo csrf_token(); ?>">
-            <button type="submit" class="btn btn-info" data-disable-with="Searching.." >Find translations in files</button>
-        </div>
-    </form>
     <?php endif; ?>
-    <?php if(isset($group)) : ?>
-        <form class="form-inline form-publish" method="POST" action="<?php echo action('\Barryvdh\TranslationManager\Controller@postPublish', $group) ?>" data-remote="true" role="form" data-confirm="Are you sure you want to publish the translations group '<?php echo e($group) ?>? This will overwrite existing language files.">
-            <input type="hidden" name="_token" value="<?php echo csrf_token(); ?>">
-            <button type="submit" class="btn btn-info" data-disable-with="Publishing.." >Publish translations</button>
-            <a href="<?= action('\Barryvdh\TranslationManager\Controller@getIndex') ?>" class="btn btn-default">Back</a>
+
+    <div id="alert-success" class="alert alert-success d-none" role="status"></div>
+    <div id="alert-error" class="alert alert-danger d-none" role="alert"></div>
+
+    <?php if ($group === null) : ?>
+        <form class="row g-2 mb-3" method="POST" action="<?= $url('postImport') ?>" data-ajax
+              data-success="Done importing, processed :count items!" data-reload>
+            <?= csrf_field() ?>
+            <div class="col-sm-4 col-lg-3">
+                <select name="replace" class="form-select" aria-label="Import mode">
+                    <option value="0">Append new translations</option>
+                    <option value="1">Replace existing translations</option>
+                </select>
+            </div>
+            <div class="col-auto">
+                <button type="submit" class="btn btn-success" data-busy="Importing...">Import groups</button>
+            </div>
+        </form>
+        <form class="mb-3" method="POST" action="<?= $url('postFind') ?>" data-ajax
+              data-confirm="Are you sure you want to scan your app folder? All found translation keys will be added to the database."
+              data-success="Done searching, found :count translation keys!" data-reload>
+            <?= csrf_field() ?>
+            <button type="submit" class="btn btn-info" data-busy="Searching...">Find translations in files</button>
+        </form>
+    <?php else : ?>
+        <form class="d-flex gap-2 mb-3" method="POST" action="<?= $url('postPublish', [$group]) ?>" data-ajax
+              data-confirm="Are you sure you want to publish the translation group '<?= e($group) ?>'? This will overwrite existing language files."
+              data-success="Done publishing the translations for group '<?= e($group) ?>'!">
+            <?= csrf_field() ?>
+            <button type="submit" class="btn btn-info" data-busy="Publishing...">Publish translations</button>
+            <a href="<?= $url('getIndex') ?>" class="btn btn-outline-secondary">Back</a>
         </form>
     <?php endif; ?>
-    </p>
-    <form role="form" method="POST" action="<?php echo action('\Barryvdh\TranslationManager\Controller@postAddGroup') ?>">
-        <input type="hidden" name="_token" value="<?php echo csrf_token(); ?>">
-        <div class="form-group">
-            <p>Choose a group to display the group translations. If no groups are visisble, make sure you have run the migrations and imported the translations.</p>
-            <select name="group" id="group" class="form-control group-select">
-                <?php foreach($groups as $key => $value): ?>
-                    <option value="<?php echo e($key) ?>"<?php echo $key == $group ? ' selected':'' ?>><?php echo e($value) ?></option>
+
+    <form method="POST" action="<?= $url('postAddGroup') ?>">
+        <?= csrf_field() ?>
+        <div class="mb-3">
+            <label class="form-label" for="group">Choose a group to display its translations. If no groups are visible,
+                make sure you have run the migrations and imported the translations.</label>
+            <select id="group" class="form-select" data-index-url="<?= $url('getIndex') ?>" data-view-url="<?= $url('getView') ?>">
+                <?php foreach ($groups as $value => $label) : ?>
+                    <option value="<?= e($value) ?>"<?= (string) $value === (string) $group ? ' selected' : '' ?>><?= e($label) ?></option>
                 <?php endforeach; ?>
             </select>
         </div>
-        <div class="form-group">
-            <label>Enter a new group name and start edit translations in that group</label>
-            <input type="text" class="form-control" name="new-group" />
+        <div class="mb-3">
+            <label class="form-label" for="new-group">Enter a new group name to start editing translations in that group</label>
+            <input type="text" class="form-control" id="new-group" name="new-group">
         </div>
-        <div class="form-group">
-            <input type="submit" class="btn btn-default" name="add-group" value="Add and edit keys" />
-        </div>
+        <button type="submit" class="btn btn-outline-secondary mb-3">Add and edit keys</button>
     </form>
-    <?php if($group): ?>
-        <form action="<?php echo action('\Barryvdh\TranslationManager\Controller@postAdd', array($group)) ?>" method="POST"  role="form">
-            <input type="hidden" name="_token" value="<?php echo csrf_token(); ?>">
-            <div class="form-group">
-                <label>Add new keys to this group</label>
-                <textarea class="form-control" rows="3" name="keys" placeholder="Add 1 key per line, without the group prefix"></textarea>
+
+    <?php if ($group !== null) : ?>
+        <form method="POST" action="<?= $url('postAdd', [$group]) ?>">
+            <?= csrf_field() ?>
+            <div class="mb-3">
+                <label class="form-label" for="keys">Add new keys to this group</label>
+                <textarea class="form-control" id="keys" name="keys" rows="3" required
+                          placeholder="Add 1 key per line, without the group prefix"></textarea>
             </div>
-            <div class="form-group">
-                <input type="submit" value="Add keys" class="btn btn-primary">
-            </div>
+            <button type="submit" class="btn btn-primary mb-3">Add keys</button>
         </form>
-        <div class="row">
-            <div class="col-sm-2">
-                <span class="btn btn-default enable-auto-translate-group">Use Auto Translate</span>
-            </div>
-        </div>
-        <form class="form-add-locale autotranslate-block-group hidden" method="POST" role="form" action="<?php echo action('\Barryvdh\TranslationManager\Controller@postTranslateMissing') ?>">
-            <input type="hidden" name="_token" value="<?php echo csrf_token(); ?>">
+
+        <button type="button" class="btn btn-outline-secondary" id="show-auto-translate">Use Auto Translate</button>
+        <form class="d-none" id="auto-translate" method="POST" action="<?= $url('postTranslateMissing') ?>">
+            <?= csrf_field() ?>
+            <input type="hidden" name="file" value="<?= e($group) ?>">
             <div class="row">
-                <div class="col-sm-6">
-                    <div class="form-group">
-                        <label for="base-locale">Base Locale for Auto Translations</label>
-                        <select name="base-locale" id="base-locale" class="form-control">
-                            <?php foreach ($locales as $locale): ?>
+                <div class="col-md-6">
+                    <div class="mb-3">
+                        <label class="form-label" for="base-locale">Base locale for auto translations</label>
+                        <select name="base-locale" id="base-locale" class="form-select">
+                            <?php foreach ($locales as $locale) : ?>
                                 <option value="<?= e($locale) ?>"><?= e($locale) ?></option>
                             <?php endforeach; ?>
                         </select>
                     </div>
-                    <div class="form-group">
-                        <label for="new-locale">Enter target locale key</label>
-                        <input type="text" name="new-locale" class="form-control" id="new-locale" placeholder="Enter target locale key" />
+                    <div class="mb-3">
+                        <label class="form-label" for="new-locale">Target locale</label>
+                        <input type="text" name="new-locale" id="new-locale" class="form-control" required
+                               placeholder="Enter target locale key">
                     </div>
-                    <?php if(!config('laravel_google_translate.google_translate_api_key')): ?>
-                        <p>
-                            <code>If you would like to use Google Translate API, install tanmuhittin/laravel-google-translate and enter your Google Translate API key to config file laravel_google_translate</code>
-                        </p>
-                    <?php endif; ?>
-                    <div class="form-group">
-                        <input type="hidden" name="with-translations" value="1">
-                        <input type="hidden" name="file" value="<?= e($group) ?>">
-                        <button type="submit" class="btn btn-default btn-block"  data-disable-with="Adding..">Auto translate missing translations</button>
-                    </div>
+                    <p class="form-text">Auto translation requires the
+                        <code>tanmuhittin/laravel-google-translate</code> package. To use the Google Translate API,
+                        add your API key to <code>config/laravel_google_translate.php</code>.</p>
+                    <button type="submit" class="btn btn-outline-secondary">Auto translate missing translations</button>
                 </div>
             </div>
         </form>
+
         <hr>
-        <h4>Total: <?= $numTranslations ?>, changed: <?= $numChanged ?></h4>
-        <table class="table">
-            <thead style="position: sticky; top: 0; background: #fff;">
+        <h4>Total: <?= (int) $numTranslations ?>, changed: <?= (int) $numChanged ?></h4>
+        <table class="table translations" data-edit-url="<?= e($editUrl) ?>">
+            <thead>
             <tr>
-                <th width="15%">Key</th>
-                <?php foreach ($locales as $locale): ?>
-                    <th><?= e($locale) ?></th>
+                <th scope="col" style="width: 15%">Key</th>
+                <?php foreach ($locales as $locale) : ?>
+                    <th scope="col"><?= e($locale) ?></th>
                 <?php endforeach; ?>
-                <?php if ($deleteEnabled): ?>
-                    <th>&nbsp;</th>
+                <?php if ($deleteEnabled) : ?>
+                    <th scope="col"><span class="visually-hidden">Actions</span></th>
                 <?php endif; ?>
             </tr>
             </thead>
             <tbody>
-
-            <?php foreach ($translations as $key => $translation): ?>
-                <tr id="<?php echo e($key) ?>">
-                    <td><?php echo e($key) ?></td>
-                    <?php foreach ($locales as $locale): ?>
-                        <?php $t = isset($translation[$locale]) ? $translation[$locale] : null ?>
-
-                        <td>
-                            <a href="#edit"
-                               class="editable status-<?php echo $t ? (int) $t->status : 0 ?> locale-<?php echo e($locale) ?>"
-                               data-locale="<?php echo e($locale) ?>" data-name="<?php echo e($locale) . "|" . e($key) ?>"
-                               id="username" data-type="textarea" data-pk="<?php echo $t ? (int) $t->id : 0 ?>"
-                               data-url="<?php echo $editUrl ?>"
-                               data-title="Enter translation"><?php echo $t ? e($t->value, false) : '' ?></a>
-                        </td>
+            <?php foreach ($translations as $key => $translation) : ?>
+                <tr>
+                    <th scope="row" class="fw-normal text-break"><?= e($key) ?></th>
+                    <?php foreach ($locales as $locale) : ?>
+                        <?php $t = $translation[$locale] ?? null; ?>
+                        <td><button type="button" class="translation btn btn-link p-0 status-<?= $t ? (int) $t->status : 0 ?>"
+                                    data-locale="<?= e($locale) ?>" data-name="<?= e($locale.'|'.$key) ?>"
+                                    title="Edit translation"><?= e($t?->value) ?></button></td>
                     <?php endforeach; ?>
-                    <?php if ($deleteEnabled): ?>
-                        <td>
-                            <a href="<?php echo action('\Barryvdh\TranslationManager\Controller@postDelete', [$group, $key]) ?>"
-                               class="delete-key"
-                               data-confirm="Are you sure you want to delete the translations for '<?php echo e($key) ?>?"><span
-                                    class="glyphicon glyphicon-trash"></span></a>
+                    <?php if ($deleteEnabled) : ?>
+                        <td class="text-end">
+                            <button type="button" class="delete-key btn btn-sm btn-outline-danger"
+                                    data-url="<?= $url('postDelete', [$group, '-']) ?>" data-key="<?= e($key) ?>"
+                                    data-confirm="Are you sure you want to delete the translations for '<?= e($key) ?>'?">Delete</button>
                         </td>
                     <?php endif; ?>
                 </tr>
             <?php endforeach; ?>
             </tbody>
         </table>
-    <?php else: ?>
-        <fieldset>
-            <legend>Supported locales</legend>
-            <p>
-                Current supported locales:
-            </p>
-            <form  class="form-remove-locale" method="POST" role="form" action="<?php echo action('\Barryvdh\TranslationManager\Controller@postRemoveLocale') ?>" data-confirm="Are you sure to remove this locale and all of data?">
-                <input type="hidden" name="_token" value="<?php echo csrf_token(); ?>">
-                <ul class="list-locales">
-                    <?php foreach($locales as $locale): ?>
-                        <li>
-                            <div class="form-group">
-                                <button type="submit" name="remove-locale[<?php echo e($locale) ?>]" class="btn btn-danger btn-xs" data-disable-with="...">
-                                    &times;
-                                </button>
-                                <?php echo e($locale) ?>
-
-                            </div>
-                        </li>
-                    <?php endforeach; ?>
-                </ul>
-            </form>
-            <form class="form-add-locale" method="POST" role="form" action="<?php echo action('\Barryvdh\TranslationManager\Controller@postAddLocale') ?>">
-                <input type="hidden" name="_token" value="<?php echo csrf_token(); ?>">
-                <div class="form-group">
-                    <p>
-                        Enter new locale key:
-                    </p>
-                    <div class="row">
-                        <div class="col-sm-3">
-                            <input type="text" name="new-locale" class="form-control" />
-                        </div>
-                        <div class="col-sm-2">
-                            <button type="submit" class="btn btn-default btn-block"  data-disable-with="Adding..">Add new locale</button>
-                        </div>
-                    </div>
+    <?php else : ?>
+        <h5 class="mt-3">Supported locales</h5>
+        <p>Current supported locales:</p>
+        <form method="POST" action="<?= $url('postRemoveLocale') ?>"
+              data-confirm="Are you sure you want to remove this locale and all of its translations?">
+            <?= csrf_field() ?>
+            <ul class="list-unstyled">
+                <?php foreach ($locales as $locale) : ?>
+                    <li class="mb-2">
+                        <button type="submit" name="remove-locale[<?= e($locale) ?>]" value="1"
+                                class="btn btn-danger btn-sm me-1" aria-label="Remove locale <?= e($locale) ?>">&times;</button>
+                        <?= e($locale) ?>
+                    </li>
+                <?php endforeach; ?>
+            </ul>
+        </form>
+        <form class="mb-4" method="POST" action="<?= $url('postAddLocale') ?>">
+            <?= csrf_field() ?>
+            <label class="form-label" for="add-locale">Enter new locale key</label>
+            <div class="row g-2">
+                <div class="col-sm-4 col-lg-3">
+                    <input type="text" name="new-locale" id="add-locale" class="form-control" required>
                 </div>
-            </form>
-        </fieldset>
-        <fieldset>
-            <legend>Export all translations</legend>
-            <form class="form-inline form-publish-all" method="POST" action="<?php echo action('\Barryvdh\TranslationManager\Controller@postPublish', '*') ?>" data-remote="true" role="form" data-confirm="Are you sure you want to publish all translations group? This will overwrite existing language files.">
-                <input type="hidden" name="_token" value="<?php echo csrf_token(); ?>">
-                <button type="submit" class="btn btn-primary" data-disable-with="Publishing.." >Publish all</button>
-            </form>
-        </fieldset>
+                <div class="col-auto">
+                    <button type="submit" class="btn btn-outline-secondary">Add new locale</button>
+                </div>
+            </div>
+        </form>
 
+        <h5>Export all translations</h5>
+        <form method="POST" action="<?= $url('postPublish', ['*']) ?>" data-ajax
+              data-confirm="Are you sure you want to publish all translation groups? This will overwrite existing language files."
+              data-success="Done publishing the translations for all groups!">
+            <?= csrf_field() ?>
+            <button type="submit" class="btn btn-primary" data-busy="Publishing...">Publish all</button>
+        </form>
     <?php endif; ?>
-</div>
+</main>
 
+<script>
+(() => {
+    const token = document.querySelector('meta[name="csrf-token"]').content;
+    const successBox = document.getElementById('alert-success');
+    const errorBox = document.getElementById('alert-error');
+
+    const showMessage = (box, message) => {
+        successBox.classList.add('d-none');
+        errorBox.classList.add('d-none');
+        box.textContent = message;
+        box.classList.remove('d-none');
+        box.scrollIntoView({block: 'nearest'});
+    };
+
+    const post = async (url, body) => {
+        const response = await fetch(url, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+                'Accept': 'application/json',
+                'X-CSRF-TOKEN': token,
+                'X-Requested-With': 'XMLHttpRequest',
+            },
+            body,
+        });
+        const data = await response.json().catch(() => null);
+
+        if (!response.ok || data?.status !== 'ok') {
+            throw new Error(data?.message || `Request failed (HTTP ${response.status}).`);
+        }
+
+        return data;
+    };
+
+    document.querySelectorAll('form[data-confirm]:not([data-ajax])').forEach((form) => {
+        form.addEventListener('submit', (event) => {
+            if (!window.confirm(form.dataset.confirm)) {
+                event.preventDefault();
+            }
+        });
+    });
+
+    document.querySelectorAll('form[data-ajax]').forEach((form) => {
+        form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+
+            if (form.dataset.confirm && !window.confirm(form.dataset.confirm)) {
+                return;
+            }
+
+            const button = form.querySelector('[type="submit"]');
+            const label = button.textContent;
+            button.disabled = true;
+            button.textContent = button.dataset.busy;
+
+            try {
+                const data = await post(form.action, new FormData(form));
+                showMessage(successBox, form.dataset.success.replace(':count', data.counter));
+
+                if ('reload' in form.dataset) {
+                    setTimeout(() => window.location.reload(), 1500);
+                }
+            } catch (error) {
+                showMessage(errorBox, error.message);
+            } finally {
+                button.disabled = false;
+                button.textContent = label;
+            }
+        });
+    });
+
+    const groupSelect = document.getElementById('group');
+    groupSelect.addEventListener('change', () => {
+        const group = groupSelect.value;
+        window.location.href = group
+            ? `${groupSelect.dataset.viewUrl}/${group.split('/').map(encodeURIComponent).join('/')}`
+            : groupSelect.dataset.indexUrl;
+    });
+
+    const autoTranslateButton = document.getElementById('show-auto-translate');
+    autoTranslateButton?.addEventListener('click', () => {
+        document.getElementById('auto-translate').classList.remove('d-none');
+        autoTranslateButton.classList.add('d-none');
+    });
+
+    const baseLocale = document.getElementById('base-locale');
+    if (baseLocale) {
+        const saved = window.localStorage.getItem('translation-manager.base-locale');
+
+        if ([...baseLocale.options].some((option) => option.value === saved)) {
+            baseLocale.value = saved;
+        }
+
+        baseLocale.addEventListener('change', () => {
+            window.localStorage.setItem('translation-manager.base-locale', baseLocale.value);
+        });
+    }
+
+    const table = document.querySelector('table.translations');
+    if (!table) {
+        return;
+    }
+
+    let editor = null;
+
+    const closeEditor = () => {
+        if (editor) {
+            editor.form.remove();
+            editor.cell.classList.remove('d-none');
+            editor = null;
+        }
+    };
+
+    // After saving, continue with the same locale on the next row.
+    const openNext = (cell) => {
+        const next = [...(cell.closest('tr').nextElementSibling?.querySelectorAll('.translation') ?? [])]
+            .find((candidate) => candidate.dataset.locale === cell.dataset.locale);
+
+        if (next) {
+            openEditor(next);
+        }
+    };
+
+    const openEditor = (cell) => {
+        closeEditor();
+
+        const form = document.createElement('form');
+        const textarea = document.createElement('textarea');
+        textarea.className = 'form-control mb-1';
+        textarea.rows = 3;
+        textarea.value = cell.textContent;
+        textarea.setAttribute('aria-label', 'Enter translation');
+
+        const save = document.createElement('button');
+        save.type = 'submit';
+        save.className = 'btn btn-primary btn-sm me-1';
+        save.textContent = 'Save';
+
+        const cancel = document.createElement('button');
+        cancel.type = 'button';
+        cancel.className = 'btn btn-outline-secondary btn-sm';
+        cancel.textContent = 'Cancel';
+        cancel.addEventListener('click', closeEditor);
+
+        textarea.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') {
+                closeEditor();
+            } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+                event.preventDefault();
+                form.requestSubmit();
+            }
+        });
+
+        form.addEventListener('submit', async (event) => {
+            event.preventDefault();
+
+            if (textarea.value === cell.textContent) {
+                closeEditor();
+                openNext(cell);
+                return;
+            }
+
+            save.disabled = true;
+
+            try {
+                const value = textarea.value;
+                await post(table.dataset.editUrl, new URLSearchParams({name: cell.dataset.name, value}));
+                cell.textContent = value.trim();
+                cell.classList.replace('status-0', 'status-1');
+                closeEditor();
+                openNext(cell);
+            } catch (error) {
+                save.disabled = false;
+                showMessage(errorBox, error.message);
+            }
+        });
+
+        form.append(textarea, save, cancel);
+        cell.classList.add('d-none');
+        cell.after(form);
+        editor = {form, cell};
+        textarea.focus();
+    };
+
+    table.addEventListener('click', async (event) => {
+        const cell = event.target.closest('.translation');
+
+        if (cell) {
+            openEditor(cell);
+            return;
+        }
+
+        const button = event.target.closest('.delete-key');
+
+        if (!button || !window.confirm(button.dataset.confirm)) {
+            return;
+        }
+
+        try {
+            await post(button.dataset.url, new URLSearchParams({key: button.dataset.key}));
+            closeEditor();
+            button.closest('tr').remove();
+        } catch (error) {
+            showMessage(errorBox, error.message);
+        }
+    });
+})();
+</script>
 </body>
 </html>
